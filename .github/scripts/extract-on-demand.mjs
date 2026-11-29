@@ -176,6 +176,19 @@ async function githubExtract(embed, prev) {
 // ───────────── Méthode statique = celle du player (extractVidmolyLive) ─────────────
 // Pour chaque page candidate : TOUTES les façons de la lire sont lancées en parallèle (proxy, direct, proxys publics).
 // Une façon « réussit » seulement si elle trouve un vrai M3U8 : une page sans lien (ou le même lien qu'avant) n'arrête pas les autres.
+// ⚠️ Les hébergeurs renvoient de FAUX liens au proxy Cloudflare : son résultat n'est accepté qu'EN DERNIER RECOURS.
+// Dès que « direct » / « allorigins » / « corsproxy » / « codetabs » trouve un lien, c'est celui-là qui est pris.
+const PROXY_GRACE_MS = +env('GH_PROXY_GRACE_MS', '5000');
+function trustedRace(tasks) {   // tasks : [{ name, p }]
+  return new Promise((resolve, reject) => {
+    const ok = [], errs = []; let pending = tasks.length, timer = null;
+    const finish = () => { clearTimeout(timer); if (ok.length) resolve(ok[0]); else reject(Object.assign(new Error('aucune méthode'), { errors: errs })); };
+    tasks.forEach(t => t.p.then(m => {
+      if (t.name !== 'proxy') { clearTimeout(timer); resolve({ m3u8: m, via: t.name }); return; }
+      ok.push({ m3u8: m, via: 'proxy' }); if (!timer) timer = setTimeout(finish, PROXY_GRACE_MS);
+    }, e => { errs.push(e); }).then(() => { if (--pending === 0) finish(); }));
+  });
+}
 const UQ_RE = /uqload/i;   // Uqload : on passe uniquement par votre proxy (token lié à l'IP, comme dans le player)
 const wrappersFor = page => UQ_RE.test(page || '') ? [proxies()[0]] : proxies();
 const wrapName = i => ['proxy', 'direct', 'corsproxy', 'allorigins', 'codetabs'][i] || '?';
@@ -194,8 +207,9 @@ async function extractStatic(embed, prev) {
   for (const page of candidates(embed)) {
     const ws = wrappersFor(page);
     try {
-      const m3u8 = await Promise.any(ws.map((w, i) => tryWrapped(page, w, id, prev, wrapName(i))));
-      return { m3u8, page };
+      const r = await trustedRace(ws.map((w, i) => ({ name: wrapName(i), p: tryWrapped(page, w, id, prev, wrapName(i)) })));
+      log('lien obtenu via', r.via, 'sur', new URL(page).hostname);
+      return { m3u8: r.m3u8, page, via: r.via };
     } catch (e) { notes.push(new URL(page).hostname + ' → ' + (e.errors || [e]).map(x => x.message).join(' ; ')); }
   }
   throw new Error('Aucun lien M3U8 | ' + notes.join(' | ').slice(0, 1400));
