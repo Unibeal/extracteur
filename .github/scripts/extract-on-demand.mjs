@@ -16,7 +16,7 @@ const GH = {   // mêmes réglages par défaut que la page extracteur-complet.ht
   inUrl: env('GH_IN_URL', 'url'), inRid: env('GH_IN_RID', 'rid'),
   tpl: env('GH_TPL', 'https://hlsproxy.faroukmigan.workers.dev/?url={url}')
 };
-const POLL_MS = +env('GH_POLL_MS', '7000'), HEADLESS_MAX_MS = 6 * 60 * 1000;
+const POLL_MS = +env('GH_POLL_MS', '3000'), HEADLESS_MAX_MS = 6 * 60 * 1000;
 const SITE = env('SITE_ORIGIN', 'https://marxist-beige-tlqaymgn.edgeone.dev').replace(/\/+$/, '');
 // Âge du lien d'après la date de son token (s / start / ts… = époque Unix) — information, jamais bloquant
 function linkAge(u) { try { const q = new URL(u).searchParams; for (const k of ['s', 'st', 'start', 'ts', 'time', 'issued']) { const v = +q.get(k); const sec = v > 1e12 ? v / 1000 : v; if (sec > 1e9) return Math.round(Date.now() / 1000 - sec); } } catch {} return null; }
