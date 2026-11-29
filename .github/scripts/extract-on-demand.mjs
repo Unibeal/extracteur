@@ -14,7 +14,7 @@ const GH_TOKEN = env('GH_TOKEN', '');
 const GH = {   // mêmes réglages par défaut que la page extracteur-complet.html
   wf: env('GH_WF', 'extract.yml'), ref: env('GH_REF', 'main'), dir: env('GH_DIR', 'results'),
   inUrl: env('GH_IN_URL', 'url'), inRid: env('GH_IN_RID', 'rid'),
-  tpl: env('GH_TPL', 'https://hlsproxy.faroukmigan.workers.dev/?url={url}')
+  tpl: env('GH_TPL', '')   // VIDE par défaut : plus aucun proxy maison (hlsproxy Cloudflare supprimé)
 };
 const POLL_MS = +env('GH_POLL_MS', '3000'), HEADLESS_MAX_MS = 6 * 60 * 1000;
 const SITE = env('SITE_ORIGIN', 'https://marxist-beige-tlqaymgn.edgeone.dev').replace(/\/+$/, '');
@@ -25,17 +25,17 @@ const log = (...a) => console.log(...a);
 
 // ───────────── Page : proxys (même ordre que l'extracteur) ─────────────
 const proxies = () => [
-  u => GH.tpl.replace('{url}', encodeURIComponent(u)) + (GH.tpl.includes('?') ? '&' : '?') + '_cb=' + Date.now() + Math.floor(Math.random() * 1e6),   // anti-cache du proxy
-  u => u,
-  u => 'https://corsproxy.io/?' + encodeURIComponent(u),
-  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u)
+  ...(GH.tpl ? [{ name: 'proxy', fn: u => GH.tpl.replace('{url}', encodeURIComponent(u)) + (GH.tpl.includes('?') ? '&' : '?') + '_cb=' + Date.now() + Math.floor(Math.random() * 1e6) }] : []),
+  { name: 'direct', fn: u => u },
+  { name: 'corsproxy', fn: u => 'https://corsproxy.io/?' + encodeURIComponent(u) },
+  { name: 'allorigins', fn: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { name: 'codetabs', fn: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) }
 ];
 async function fetchHtml(url) {
   let last = '';
   for (const wrap of proxies()) {
     try {
-      const r = await fetch(wrap(url), { headers: { Origin: SITE, Referer: SITE + '/', 'Cache-Control': 'no-cache', Pragma: 'no-cache' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
+      const r = await fetch(wrap.fn(url), { headers: { Origin: SITE, Referer: SITE + '/', 'Cache-Control': 'no-cache', Pragma: 'no-cache' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const t = await r.text();
       if (t && t.length > 200) return t;
@@ -189,11 +189,9 @@ function trustedRace(tasks) {   // tasks : [{ name, p }]
     }, e => { errs.push(e); }).then(() => { if (--pending === 0) finish(); }));
   });
 }
-const UQ_RE = /uqload/i;   // Uqload : on passe uniquement par votre proxy (token lié à l'IP, comme dans le player)
-const wrappersFor = page => UQ_RE.test(page || '') ? [proxies()[0]] : proxies();
-const wrapName = i => ['proxy', 'direct', 'corsproxy', 'allorigins', 'codetabs'][i] || '?';
+const wrappersFor = page => proxies();   // direct + proxys publics (aucun proxy maison)
 async function tryWrapped(page, wrap, id, prev, name) {
-  let r; try { r = await fetch(wrap(page), { headers: { Origin: SITE, Referer: SITE + '/' }, redirect: 'follow', signal: AbortSignal.timeout(15000) }); }
+  let r; try { r = await fetch(wrap.fn(page), { headers: { Origin: SITE, Referer: SITE + '/' }, redirect: 'follow', signal: AbortSignal.timeout(15000) }); }
   catch (e) { throw new Error(name + ': ' + (e.name === 'TimeoutError' ? 'délai 15 s' : e.message)); }
   if (!r.ok) throw new Error(name + ': HTTP ' + r.status);
   const t = await r.text();
@@ -207,7 +205,7 @@ async function extractStatic(embed, prev) {
   for (const page of candidates(embed)) {
     const ws = wrappersFor(page);
     try {
-      const r = await trustedRace(ws.map((w, i) => ({ name: wrapName(i), p: tryWrapped(page, w, id, prev, wrapName(i)) })));
+      const r = await trustedRace(ws.map(w => ({ name: w.name, p: tryWrapped(page, w, id, prev, w.name) })));
       log('lien obtenu via', r.via, 'sur', new URL(page).hostname);
       return { m3u8: r.m3u8, page, via: r.via };
     } catch (e) { notes.push(new URL(page).hostname + ' → ' + (e.errors || [e]).map(x => x.message).join(' ; ')); }
