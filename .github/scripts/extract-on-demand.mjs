@@ -60,7 +60,9 @@ function unpackAll(html) {
 // Empreinte d'un flux = dossier du m3u8 : sert à repérer les faux liens (leurres) renvoyés à plusieurs embeds
 function streamKey(u) { try { return new URL(u).pathname.replace(/\/[^\/]*$/, ''); } catch (e) { return u; } }
 // Leurres : UNIQUEMENT les flux promo de l'hébergeur (ex. strm2.uqload.vc/taunt/promo/master.m3u8 et …/index.m3u8) + vidéo de démo. Tout le reste est lu.
-const isDecoy = u => /\/(taunt|promo)\//i.test(u) || /test-videos\.co\.uk|big_?buck_?bunny/i.test(u);
+// Faux liens connus (identifiant de fichier) : jamais choisis, jamais enregistrés. Ajout sans modifier le code : variable du dépôt DECOY_IDS (ex. « id1,id2 »).
+const DECOY_IDS = ['4mfbyy1br0pe', ...(process.env.DECOY_IDS || '').split(/[\s,;]+/).filter(Boolean)];
+const isDecoy = u => /\/(taunt|promo)\//i.test(u) || /test-videos\.co\.uk|big_?buck_?bunny/i.test(u) || DECOY_IDS.some(id => id && String(u).includes(id));
 function embedVideoId(embed) { const m = (embed || '').match(/(?:embed-|\/embed\/|\/e\/|\/w\/|\/v\/)([a-z0-9]{8,16})/i); return m ? m[1] : null; }
 // Choisit le BON flux : jamais un leurre ; priorité à celui qui contient l'id de la vidéo, puis master.m3u8 / urlset
 function pickBest(urls, id) {
