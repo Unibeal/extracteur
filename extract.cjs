@@ -25,6 +25,10 @@ const AD = /(doubleclick|googlesyndication|google-analytics|googletagmanager)/i;
 const DECOY_IDS = ['4mfbyy1br0pe'].concat((process.env.DECOY_IDS || '').split(/[\s,;]+/).filter(Boolean));   // faux liens connus
 const DECOY = { test: u => /\/(promo|taunt)\//i.test(u) || DECOY_IDS.some(id => id && String(u).includes(id)) };                                                    // flux promo de l'hébergeur : seuls liens écartés
 
+// Uqload : le code de l'embed (embed-<code>.html) est aussi dans l'adresse du VRAI flux. On n'arrête l'attente que quand ce flux-là est vu.
+const WANT_ID = /uqload/i.test(URL_IN) ? ((URL_IN.match(/(?:embed-|\/embed\/|\/e\/|\/v\/)([a-z0-9]{8,16})/i) || [])[1] || null) : null;
+const isWanted = u => !DECOY.test(u) && (!WANT_ID || String(u).includes(WANT_ID));
+
 function out(text) {
   fs.mkdirSync('results', { recursive: true });
   fs.writeFileSync(`results/${RID}.txt`, text.trim() + '\n');
@@ -66,7 +70,7 @@ function out(text) {
     const t0 = Date.now(); let firstGood = 0, tick = 0;
     while (Date.now() - t0 < 45000) {
       await page.waitForTimeout(1000);
-      if (found.some(u => !DECOY.test(u))) { firstGood = firstGood || Date.now(); if (Date.now() - firstGood > 2000) break; }
+      if (found.some(isWanted)) { firstGood = firstGood || Date.now(); if (Date.now() - firstGood > 2000) break; }
       if (++tick % 4 === 0) {   // simule un clic sur « lecture »
         try { await page.mouse.click(640, 360); } catch (e) {}
         for (const fr of page.frames()) for (const sel of ['.jw-icon-display', '.vjs-big-play-button', '.plyr__control--overlaid', '.play-button', 'video', '#player']) { try { await fr.click(sel, { timeout: 300 }); } catch (e) {} }
@@ -79,8 +83,8 @@ function out(text) {
     const info = `page finale ${page.url().slice(0, 100)} — titre « ${(await page.title().catch(() => '')).slice(0, 60)} »`;
     if (!found.length) { out('ERROR aucun flux m3u8 capturé (' + info + ')'); return; }
     // bons flux d'abord, leurres à la fin (le consommateur écarte de toute façon les leurres)
-    const good = found.filter(u => !DECOY.test(u)), bad = found.filter(u => DECOY.test(u));
-    out([...good, ...bad].join('\n'));
+    const good = found.filter(isWanted), other = found.filter(u => !isWanted(u) && !DECOY.test(u)), bad = found.filter(u => DECOY.test(u));
+    out([...good, ...other, ...bad].join('\n'));   // le vrai flux d'abord (celui qui porte le code de l'embed)
   } catch (e) {
     out('ERROR ' + String(e.message || e).slice(0, 200));
   } finally {
