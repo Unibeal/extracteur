@@ -65,8 +65,12 @@ const DECOY_IDS = ['4mfbyy1br0pe', ...(process.env.DECOY_IDS || '').split(/[\s,;
 const isDecoy = u => /\/(taunt|promo)\//i.test(u) || /test-videos\.co\.uk|big_?buck_?bunny/i.test(u) || DECOY_IDS.some(id => id && String(u).includes(id));
 function embedVideoId(embed) { const m = (embed || '').match(/(?:embed-|\/embed\/|\/e\/|\/w\/|\/v\/)([a-z0-9]{8,16})/i); return m ? m[1] : null; }
 // Choisit le BON flux : jamais un leurre ; priorité à celui qui contient l'id de la vidéo, puis master.m3u8 / urlset
+// UQLOAD : le code du fichier de l'embed (embed-<code>.html) est AUSSI dans l'adresse du vrai flux (…/<code>_,l,n,h,.urlset/…).
+// Un flux avec un autre code = une AUTRE vidéo, renvoyée par l'hébergeur quand il ne reconnaît pas le lecteur → refusé (jamais accepté « faute de mieux »).
+const STRICT_ID = /uqload/i.test(P.embed || '');
 function pickBest(urls, id) {
-  const list = [...new Set(urls.filter(Boolean))].filter(u => !isDecoy(u));
+  let list = [...new Set(urls.filter(Boolean))].filter(u => !isDecoy(u));
+  if (STRICT_ID && id) { const bad = list.filter(u => !u.includes(id)); if (bad.length) log('flux d\'une AUTRE vidéo refusé(s) :', bad.map(u => u.slice(0, 80)).join(' | ')); list = list.filter(u => u.includes(id)); }
   if (!list.length) return null;
   const score = u => (id && u.includes(id) ? 100 : 0) + (/master\.m3u8/i.test(u) ? 20 : 0) + (/urlset/i.test(u) ? 10 : 0) + (/[?&]t=/.test(u) ? 5 : 0);
   return list.map((u, i) => ({ u, i, s: score(u) })).sort((a, b) => b.s - a.s || a.i - b.i)[0].u;
