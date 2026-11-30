@@ -72,7 +72,10 @@ function pickBest(urls, id) {
   let list = [...new Set(urls.filter(Boolean))].filter(u => !isDecoy(u));
   if (STRICT_ID && id) { const bad = list.filter(u => !u.includes(id)); if (bad.length) log('flux d\'une AUTRE vidéo refusé(s) :', bad.map(u => u.slice(0, 80)).join(' | ')); list = list.filter(u => u.includes(id)); }
   if (!list.length) return null;
-  const score = u => (id && u.includes(id) ? 100 : 0) + (/master\.m3u8/i.test(u) ? 20 : 0) + (/urlset/i.test(u) ? 10 : 0) + (/[?&]t=/.test(u) ? 5 : 0);
+  // 🔑 PRIORITÉ ABSOLUE : le 1er lien AVEC TOKEN (t=…&s=…&e=…) dans l'ORDRE D'APPARITION — il passe AVANT le promo, c'est lui qu'on lit en premier.
+  const tokenized = list.filter(u => /[?&]t=[^&#]{8,}/.test(u) || (/[?&]s=\d{9,}/.test(u) && /[?&]e=\d+/.test(u)));
+  if (tokenized.length) return tokenized.find(u => id && u.includes(id)) || tokenized[0];
+  const score = u => (id && u.includes(id) ? 100 : 0) + (/master\.m3u8/i.test(u) ? 20 : 0) + (/urlset/i.test(u) ? 10 : 0);
   return list.map((u, i) => ({ u, i, s: score(u) })).sort((a, b) => b.s - a.s || a.i - b.i)[0].u;
 }
 function findM3u8(text, id) {
@@ -82,8 +85,10 @@ function findM3u8(text, id) {
     /<source[^>]+src=["']([^"']+\.m3u8[^"']*)["']/gi,
     /(https?:\\?\/\\?\/[^\s"'<>]+\.m3u8[^\s"'<>]*)/gi
   ];
-  const all = [];
-  for (const re of pats) { let m; while ((m = re.exec(text))) { if (m[1]) all.push(m[1].replace(/\\/g, '').replace(/&amp;/g, '&')); } }
+  const hits = [];
+  for (const re of pats) { let m; while ((m = re.exec(text))) { if (m[1]) hits.push({ i: m.index, u: m[1].replace(/\\/g, '').replace(/&amp;/g, '&') }); } }
+  hits.sort((a, b) => a.i - b.i);   // ordre d'apparition dans la page
+  const all = hits.map(h => h.u);
   const best = pickBest(all, id);
   if (best) return best;
   // Repli large (repris de l'extracteur « Ansembed natif ») : toute adresse qui contient « m3u8 », même sans le point devant
