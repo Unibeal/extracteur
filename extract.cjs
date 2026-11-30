@@ -22,7 +22,8 @@ const { url: URL_IN, rid: RID } = readInputs();
 const SITE = (process.env.SITE_ORIGIN || 'https://marxist-beige-tlqaymgn.edgeone.dev').trim().replace(/\/+$/, '');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const AD = /(doubleclick|googlesyndication|google-analytics|googletagmanager)/i;      // régies publicitaires seulement
-const DECOY = /\/(promo|taunt)\//i;                                                    // flux promo de l'hébergeur : seuls liens écartés
+const DECOY_IDS = ['4mfbyy1br0pe'].concat((process.env.DECOY_IDS || '').split(/[\s,;]+/).filter(Boolean));   // faux liens connus
+const DECOY = { test: u => /\/(promo|taunt)\//i.test(u) || DECOY_IDS.some(id => id && String(u).includes(id)) };                                                    // flux promo de l'hébergeur : seuls liens écartés
 
 function out(text) {
   fs.mkdirSync('results', { recursive: true });
