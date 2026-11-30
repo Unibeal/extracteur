@@ -48,8 +48,11 @@ function out(text) {
     const page = await ctx.newPage();
     ctx.on('page', p => { if (p !== page) p.close().catch(() => {}); });   // fenêtres publicitaires : fermées
 
+    let promoSeen = false; const before = new Set();   // « before » : flux vus AVANT la 1re requête promo
     const note = u => {
-      if (/\.(m3u8)(\?|#|$)/i.test(u) && !AD.test(u) && !found.includes(u)) { found.push(u); console.log('flux →', u.slice(0, 160)); }
+      if (!/\.(m3u8)(\?|#|$)/i.test(u) || AD.test(u)) return;
+      if (DECOY.test(u)) promoSeen = true; else if (!promoSeen) before.add(u);
+      if (!found.includes(u)) { found.push(u); console.log('flux →' + (before.has(u) ? ' [AVANT le promo]' : ''), u.slice(0, 160)); }
     };
     page.on('request', r => note(r.url()));
     page.on('response', async r => {
@@ -83,8 +86,11 @@ function out(text) {
     const info = `page finale ${page.url().slice(0, 100)} — titre « ${(await page.title().catch(() => '')).slice(0, 60)} »`;
     if (!found.length) { out('ERROR aucun flux m3u8 capturé (' + info + ')'); return; }
     // bons flux d'abord, leurres à la fin (le consommateur écarte de toute façon les leurres)
+    const hasToken = u => /[?&]t=[^&#]{8,}/.test(u) || (/[?&]s=\d{9,}/.test(u) && /[?&]e=\d+/.test(u));
     const good = found.filter(isWanted), other = found.filter(u => !isWanted(u) && !DECOY.test(u)), bad = found.filter(u => DECOY.test(u));
-    out([...good, ...other, ...bad].join('\n'));   // le vrai flux d'abord (celui qui porte le code de l'embed)
+    // 1) lien AVEC TOKEN vu AVANT le promo (ordre d'arrivée)  2) autres liens avec token  3) le reste ; les promos tout à la fin
+    const first = good.filter(u => before.has(u) && hasToken(u)), rest = good.filter(u => !first.includes(u));
+    out([...first, ...rest.filter(hasToken), ...rest.filter(u => !hasToken(u)), ...other, ...bad].join('\n'));
   } catch (e) {
     out('ERROR ' + String(e.message || e).slice(0, 200));
   } finally {
